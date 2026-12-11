@@ -53,3 +53,15 @@
 .cmp-stat.ok strong{color:var(--green)}
 .cmp-warn{color:var(--red);font-size:12px;font-family:'DM Mono',monospace}
 @media(max-width:760px){.cmp-drop-grid,.cmp-side-grid{grid-template-columns:1fr}.cmp-viewport,.cmp-swipe-wrap{height:min(55vh,420px);min-height:220px}}
+
+/* Waifu2x Upscaler */
+.w2x-grid{display:grid;grid-template-columns:320px minmax(0,1fr);gap:18px;align-items:start}
+.w2x-sidebar{display:flex;flex-direction:column;gap:12px}
+.w2x-progress{background:var(--bg);border:1px solid var(--border);border-radius:9px;padding:10px 12px}
+.w2x-progress-head{display:flex;justify-content:space-between;gap:8px;font:12px 'DM Mono',monospace;color:var(--muted);margin-bottom:7px}
+.w2x-bar{height:7px;background:var(--panel2);border-radius:999px;overflow:hidden}
+.w2x-bar-fill{height:100%;width:0;background:linear-gradient(90deg,var(--accent),var(--accent2));transition:width .12s ease}
+.w2x-stage-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}
+.w2x-stage{border:1px solid var(--border);border-radius:10px;height:min(68vh,620px);min-height:300px;overflow:hidden;position:relative;display:flex;align-items:center;justify-content:center}
+.w2x-stage canvas,.w2x-stage img{max-width:100%;max-height:100%;object-fit:contain;display:block}
+@media(max-width:960px){.w2x-grid{grid-template-columns:1fr}}

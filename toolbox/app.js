@@ -12,9 +12,10 @@ const tools = [
  {id:'wheel',name:'Wheel of Names',category:'Utilities',icon:'◉',desc:'Spin a customizable wheel to pick a random entry.'},
  {id:'comic',name:'CBZ / ZIP Comic Viewer',category:'Media',icon:'▣',desc:'Read comic archives with page navigation and RTL support.'},
  {id:'model',name:'3D Model Viewer',category:'Media',icon:'◇',desc:'Preview 3D models with orbit, lighting, and wireframe controls.'},
- {id:'compare',name:'Image Compare',category:'Media',icon:'◫',desc:'Compare two images side by side, with a swipe slider, or with pixel diff views.'}
+ {id:'compare',name:'Image Compare',category:'Media',icon:'◫',desc:'Compare two images side by side, with a swipe slider, or with pixel diff views.'},
+ {id:'waifu2x',name:'Waifu2x Upscaler',category:'Media',icon:'✦',desc:'Denoise and upscale anime art or photos locally in your browser with Waifu2x.'}
 ];
-let currentTool=null, toastTimer, activeToolCleanup=null;
+let currentTool=null, toastTimer, activeToolCleanup=null, pendingCompare=null;
 function toast(s){const el=$('#toast');el.textContent=s;el.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),2100)}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function download(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500)}
@@ -26,7 +27,7 @@ function openTool(id){const t=tools.find(x=>x.id===id);if(!t)return;cleanupActiv
 function renderHome(filter=''){const groups=['Media','Development','Utilities'];$('#tool-groups').innerHTML=groups.map(g=>{const items=tools.filter(t=>t.category===g&&(t.name+' '+t.desc).toLowerCase().includes(filter.toLowerCase()));return items.length?`<section class="group"><h2 class="group-title">${g}</h2><div class="tool-grid">${items.map(t=>`<a class="tool-card" href="#${t.id}" data-tool="${t.id}"><div class="tool-icon">${t.icon}</div><h3>${t.name}</h3><p>${t.desc}</p></a>`).join('')}</div></section>`:''}).join('')||'<div class="empty">No tools found.</div>'}
 function field(label,html){return `<div class="field"><label>${label}</label>${html}</div>`}
 function fileInput(id,accept,multiple=false){return `<input class="input" id="${id}" type="file" accept="${accept}" ${multiple?'multiple':''}>`}
-function renderTool(id){({qr:qrTool,image:imageTool,palette:paletteTool,markdown:markdownTool,csv:csvTool,codec:codecTool,code:codeTool,timer:timerTool,wheel:wheelTool,comic:comicTool,model:modelTool,compare:compareTool})[id]()}
+function renderTool(id){({qr:qrTool,image:imageTool,palette:paletteTool,markdown:markdownTool,csv:csvTool,codec:codecTool,code:codeTool,timer:timerTool,wheel:wheelTool,comic:comicTool,model:modelTool,compare:compareTool,waifu2x:waifu2xTool})[id]()}
 document.addEventListener('click',e=>{const t=e.target.closest('[data-tool]');if(t){e.preventDefault();openTool(t.dataset.tool)}if(e.target.closest('[data-home]')){e.preventDefault();home()}});
 $('#back-home').onclick=home;$('#tool-search').addEventListener('input',e=>renderHome(e.target.value));
 $$('[data-category]').forEach(b=>b.onclick=()=>{cleanupActiveTool();currentTool=null;renderHome('');$('#tool-search').value='';$$('.nav-item').forEach(x=>x.classList.toggle('active',x===b));$('#home-view').hidden=false;$('#tool-view').hidden=true;$('#tool-groups').innerHTML=tools.filter(t=>t.category===b.dataset.category).map(t=>`<section class="group"><div class="tool-grid"><a class="tool-card" data-tool="${t.id}" href="#${t.id}"><div class="tool-icon">${t.icon}</div><h3>${t.name}</h3><p>${t.desc}</p></a></div></section>`).join('')});
@@ -630,5 +631,530 @@ function compareTool(){
   paintDiff();
  }
 
- renderWorkspace();
+ if(pendingCompare){
+  const handoff=pendingCompare;pendingCompare=null;
+  if(handoff.mode)state.mode=handoff.mode;
+  Promise.all([
+   handoff.a?loadSlot('a',handoff.a):Promise.resolve(),
+   handoff.b?loadSlot('b',handoff.b):Promise.resolve()
+  ]);
+ }else{
+  renderWorkspace();
+ }
+}
+
+const W2X_BASE='https://cdn.jsdelivr.net/gh/nagadomi/waifu2x@master/models';
+const W2X_TFJS_URL='https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js';
+let w2xTfPromise=null;
+const w2xModelCache=new Map();
+
+function w2xLoadTf(){
+ if(window.tf)return Promise.resolve(window.tf);
+ if(w2xTfPromise)return w2xTfPromise;
+ w2xTfPromise=new Promise((res,rej)=>{
+  const s=document.createElement('script');
+  s.src=W2X_TFJS_URL;
+  s.onload=async()=>{
+   try{await window.tf.ready();res(window.tf)}catch(e){w2xTfPromise=null;rej(e)}
+  };
+  s.onerror=()=>{w2xTfPromise=null;rej(new Error('Failed to load TensorFlow.js from CDN'))};
+  document.head.append(s);
+ });
+ return w2xTfPromise;
+}
+
+/**
+ * Returns the ordered model pass list for the requested Waifu2x configuration.
+ * @param {{arch:string, style:string, scale:number, denoise:string}} opts
+ */
+function w2xGetPassPlan(opts){
+ const {arch,style,scale,denoise}=opts;
+ const prefix=denoise==='none'?'':`noise${denoise}_`;
+ if(scale===1){
+  if(denoise==='none')return [];
+  return [{url:`${W2X_BASE}/vgg_7/${style}/noise${denoise}_model.json`,label:`vgg_7 ${style} denoise ${denoise}`}];
+ }
+ const pass1=[];
+ if(arch==='upconv_7'){
+  pass1.push({url:`${W2X_BASE}/upconv_7/${style}/${prefix}scale2.0x_model.json`,label:`upconv_7 ${style} ${denoise==='none'?'2×':`denoise ${denoise} + 2×`}`});
+ }else{
+  if(denoise!=='none')pass1.push({url:`${W2X_BASE}/vgg_7/${style}/noise${denoise}_model.json`,label:`vgg_7 ${style} denoise ${denoise}`});
+  pass1.push({url:`${W2X_BASE}/vgg_7/${style}/scale2.0x_model.json`,label:`vgg_7 ${style} 2×`});
+ }
+ if(scale===4){
+  pass1.push({url:`${W2X_BASE}/${arch}/${style}/scale2.0x_model.json`,label:`${arch} ${style} 2× (pass 2)`});
+ }
+ return pass1;
+}
+
+function w2xBuildModel(tf,jsonLayers){
+ const cfg=jsonLayers[0]?.model_config||{};
+ const scale=cfg.scale_factor||1;
+ const offset=cfg.offset||7;
+ const layers=jsonLayers.map(l=>{
+  const bias=tf.tensor1d(Float32Array.from(l.bias));
+  if(l.class_name==='nn.SpatialConvolutionMM'){
+   const nOut=l.nOutputPlane,nIn=l.nInputPlane,kH=l.kH,kW=l.kW;
+   const buf=new Float32Array(kH*kW*nIn*nOut);
+   for(let o=0;o<nOut;o++){
+    const wo=l.weight[o];
+    for(let i=0;i<nIn;i++){
+     const woi=wo[i];
+     for(let y=0;y<kH;y++){
+      const row=woi[y];
+      for(let x=0;x<kW;x++)buf[((y*kW+x)*nIn+i)*nOut+o]=row[x];
+     }
+    }
+   }
+   return{type:'conv',kernel:tf.tensor4d(buf,[kH,kW,nIn,nOut]),bias};
+  }
+  if(l.class_name==='nn.SpatialFullConvolution'){
+   const nIn=l.nInputPlane,nOut=l.nOutputPlane,kH=l.kH,kW=l.kW;
+   const buf=new Float32Array(kH*kW*nOut*nIn);
+   for(let i=0;i<nIn;i++){
+    const wi=l.weight[i];
+    for(let o=0;o<nOut;o++){
+     const wio=wi[o];
+     for(let y=0;y<kH;y++){
+      const row=wio[y];
+      for(let x=0;x<kW;x++)buf[((y*kW+x)*nOut+o)*nIn+i]=row[x];
+     }
+    }
+   }
+   return{type:'deconv',kernel:tf.tensor4d(buf,[kH,kW,nOut,nIn]),bias,kH,kW,nOut,dH:l.dH||2,dW:l.dW||2,padH:l.padH??3,padW:l.padW??3};
+  }
+  throw new Error('Unsupported Waifu2x layer: '+l.class_name);
+ });
+ return{scale,offset,pad:Math.round(offset/scale),layers};
+}
+
+async function w2xLoadModel(tf,url,signal,onProgress){
+ if(w2xModelCache.has(url)){
+  const cached=w2xModelCache.get(url);
+  w2xModelCache.delete(url);w2xModelCache.set(url,cached);
+  return cached;
+ }
+ let res=await fetch(url,{signal});
+ if(!res.ok&&url.startsWith(W2X_BASE)){
+  const rawUrl=url.replace('https://cdn.jsdelivr.net/gh/nagadomi/waifu2x@master/','https://raw.githubusercontent.com/nagadomi/waifu2x/master/');
+  res=await fetch(rawUrl,{signal});
+ }
+ if(!res.ok)throw new Error(`Model download failed (HTTP ${res.status})`);
+ let json;
+ if(res.body?.getReader){
+  const total=+res.headers.get('content-length')||0;
+  const reader=res.body.getReader(),chunks=[];
+  let received=0;
+  while(true){
+   const{done,value}=await reader.read();
+   if(done)break;
+   chunks.push(value);received+=value.byteLength;
+   onProgress?.(received,total);
+  }
+  const merged=new Uint8Array(received);
+  let pos=0;for(const c of chunks){merged.set(c,pos);pos+=c.byteLength}
+  json=JSON.parse(new TextDecoder().decode(merged));
+ }else{
+  json=await res.json();
+ }
+ const compiled=w2xBuildModel(tf,json);
+ if(w2xModelCache.size>=2){
+  const oldestKey=w2xModelCache.keys().next().value;
+  const old=w2xModelCache.get(oldestKey);
+  old?.layers?.forEach(l=>{l.kernel.dispose();l.bias.dispose()});
+  w2xModelCache.delete(oldestKey);
+ }
+ w2xModelCache.set(url,compiled);
+ return compiled;
+}
+
+function w2xBuildTileInput(rgb,w,h,x0,y0,tw,th,pad){
+ const pw=tw+2*pad,ph=th+2*pad;
+ const buf=new Float32Array(ph*pw*3);
+ for(let dy=0;dy<ph;dy++){
+  const sy=Math.max(0,Math.min(h-1,y0+dy-pad));
+  for(let dx=0;dx<pw;dx++){
+   const sx=Math.max(0,Math.min(w-1,x0+dx-pad));
+   const src=(sy*w+sx)*3,dst=(dy*pw+dx)*3;
+   buf[dst]=rgb[src];buf[dst+1]=rgb[src+1];buf[dst+2]=rgb[src+2];
+  }
+ }
+ return{buf,pw,ph};
+}
+
+async function w2xRunTile(tf,model,tileBuf,ph,pw){
+ const outTensor=tf.tidy(()=>{
+  let x=tf.tensor4d(tileBuf,[1,ph,pw,3]);
+  const n=model.layers.length;
+  for(let i=0;i<n;i++){
+   const l=model.layers[i];
+   if(l.type==='conv'){
+    x=tf.add(tf.conv2d(x,l.kernel,1,'valid'),l.bias);
+   }else{
+    const curH=x.shape[1],curW=x.shape[2];
+    const fullH=(curH-1)*l.dH+l.kH,fullW=(curW-1)*l.dW+l.kW;
+    x=tf.conv2dTranspose(x,l.kernel,[1,fullH,fullW,l.nOut],[l.dH,l.dW],'valid');
+    x=tf.slice(x,[0,l.padH,l.padW,0],[1,fullH-2*l.padH,fullW-2*l.padW,l.nOut]);
+    x=tf.add(x,l.bias);
+   }
+   if(i<n-1)x=tf.leakyRelu(x,0.1);
+  }
+  return tf.clipByValue(x,0,1);
+ });
+ try{return await outTensor.data()}
+ finally{outTensor.dispose()}
+}
+
+function waifu2xTool(){
+ const p=$('#tool-panel');
+ const ac=new AbortController();
+ const state={
+  file:null,imgUrl:null,img:null,name:'',width:0,height:0,size:0,
+  arch:'upconv_7',style:'art',scale:2,denoise:'1',tile:128,format:'image/png',
+  running:false,runAbort:null,done:false,resultBlob:null
+ };
+
+ const revokeImg=()=>{if(state.imgUrl){URL.revokeObjectURL(state.imgUrl);state.imgUrl=null}};
+
+ activeToolCleanup=()=>{
+  ac.abort();
+  state.runAbort?.abort();
+  revokeImg();
+ };
+
+ p.innerHTML=`
+  <div class="w2x-grid">
+   <div class="w2x-sidebar">
+    <div class="cmp-drop" id="w2x-drop" tabindex="0" role="button" aria-label="Choose image to upscale">
+     <div class="cmp-thumb" id="w2x-thumb">IMG</div>
+     <div class="cmp-drop-meta">
+      <div class="cmp-drop-title" id="w2x-drop-title">Choose an image</div>
+      <div class="cmp-drop-sub" id="w2x-drop-sub">Click, drop, or paste (Ctrl+V)</div>
+     </div>
+     <button type="button" class="cmp-clear-slot hidden" id="w2x-clear" title="Remove image" aria-label="Remove image">×</button>
+    </div>
+    <input type="file" id="w2x-file" accept="image/*" class="hidden">
+
+    <div class="row">
+     ${field('Style',`<select class="input" id="w2x-style"><option value="art" selected>Artwork / Anime</option><option value="photo">Photo</option></select>`)}
+     ${field('Scale',`<select class="input" id="w2x-scale"><option value="1">1× (Denoise)</option><option value="2" selected>2×</option><option value="4">4×</option></select>`)}
+    </div>
+    <div class="row">
+     ${field('Denoise',`<select class="input" id="w2x-denoise"><option value="none">None</option><option value="0">Low (0)</option><option value="1" selected>Medium (1)</option><option value="2">High (2)</option><option value="3">Highest (3)</option></select>`)}
+     ${field('Model',`<select class="input" id="w2x-arch"><option value="upconv_7" selected>Quality (upconv_7)</option><option value="vgg_7">Fast (vgg_7)</option></select>`)}
+    </div>
+    <div class="row">
+     ${field('Tile size',`<select class="input" id="w2x-tile"><option value="64">64 px (safe)</option><option value="128" selected>128 px</option><option value="256">256 px (fast)</option></select>`)}
+     ${field('Export',`<select class="input" id="w2x-format"><option value="image/png" selected>PNG</option><option value="image/webp">WebP</option><option value="image/jpeg">JPEG</option></select>`)}
+    </div>
+
+    <div id="w2x-target-info" class="stat">Select an image to begin.</div>
+
+    <div class="actions" style="margin-top:4px">
+     <button type="button" class="btn primary" id="w2x-run" disabled style="flex:1">Upscale image</button>
+     <button type="button" class="btn danger hidden" id="w2x-cancel">Cancel</button>
+    </div>
+
+    <div class="w2x-progress hidden" id="w2x-progress">
+     <div class="w2x-progress-head"><span id="w2x-status">Preparing…</span><span id="w2x-pct">0%</span></div>
+     <div class="w2x-bar"><div class="w2x-bar-fill" id="w2x-bar"></div></div>
+    </div>
+
+    <p class="muted">Runs 100% locally in your browser using TensorFlow.js (WebGL GPU) and official MIT Waifu2x weights (~5.5–10.6 MB, cached by browser after first load).</p>
+   </div>
+
+   <div id="w2x-main">
+    <div class="w2x-stage-head">
+     <span class="stat" id="w2x-stage-label">Output preview</span>
+     <div class="actions" style="margin-top:0">
+      <button type="button" class="btn" id="w2x-send-compare" disabled>Send to Compare →</button>
+      <button type="button" class="btn" id="w2x-copy" disabled>Copy PNG</button>
+      <button type="button" class="btn primary" id="w2x-download" disabled>Download</button>
+     </div>
+    </div>
+    <div id="w2x-result-box" class="w2x-stage cmp-checker">
+     <div class="empty" id="w2x-empty">Your upscaled image will stream here tile by tile.</div>
+     <canvas id="w2x-canvas" class="hidden"></canvas>
+    </div>
+    <div class="cmp-stats" id="w2x-stats"></div>
+   </div>
+  </div>
+ `;
+
+ const drop=$('#w2x-drop'),fileIn=$('#w2x-file'),canvas=$('#w2x-canvas'),ctx=canvas.getContext('2d');
+
+ function syncTargetInfo(){
+  const info=$('#w2x-target-info');
+  if(!state.img){info.textContent='Select an image to begin.';info.className='stat';return}
+  const ow=state.width*state.scale,oh=state.height*state.scale;
+  const warn=Math.max(ow,oh)>4096?' · large output (tiled)':'';
+  info.textContent=`${state.width}×${state.height} → ${ow}×${oh}${warn}`;
+  info.className=Math.max(ow,oh)>4096?'cmp-warn':'stat';
+ }
+
+ function syncControls(){
+  if(state.scale===1&&state.denoise==='none'){
+   state.denoise='1';$('#w2x-denoise').value='1';
+  }
+  const noneOpt=$('#w2x-denoise option[value="none"]');
+  if(noneOpt)noneOpt.disabled=state.scale===1;
+  $('#w2x-arch').disabled=state.scale===1;
+  $('#w2x-run').disabled=!state.img||state.running;
+  $('#w2x-cancel').classList.toggle('hidden',!state.running);
+  $('#w2x-download').disabled=!state.done||state.running;
+  $('#w2x-send-compare').disabled=!state.done||state.running;
+  $('#w2x-copy').disabled=!state.done||state.running||!navigator.clipboard?.write||typeof ClipboardItem==='undefined';
+  syncTargetInfo();
+ }
+
+ async function loadImage(file){
+  if(!file||!file.type.startsWith('image/')){toast('Choose a valid image file');return}
+  if(state.running)state.runAbort?.abort();
+  const url=URL.createObjectURL(file);
+  const img=new Image();
+  img.src=url;
+  try{await img.decode()}catch{
+   const ok=await new Promise(res=>{
+    if(img.complete)res(img.naturalWidth>0);
+    else{img.onload=()=>res(img.naturalWidth>0);img.onerror=()=>res(false)}
+   });
+   if(!ok){URL.revokeObjectURL(url);toast('Could not decode image');return}
+  }
+  if(!img.naturalWidth){URL.revokeObjectURL(url);toast('Image has zero dimensions');return}
+  revokeImg();
+  state.file=file;state.imgUrl=url;state.img=img;state.name=file.name||'pasted-image.png';
+  state.width=img.naturalWidth;state.height=img.naturalHeight;state.size=file.size;
+  state.done=false;state.resultBlob=null;
+  drop.classList.add('loaded');
+  $('#w2x-thumb').innerHTML=`<img src="${url}" alt="">`;
+  $('#w2x-drop-title').textContent=state.name;
+  $('#w2x-drop-sub').textContent=`${state.width} × ${state.height} · ${formatBytes(state.size)}`;
+  $('#w2x-clear').classList.remove('hidden');
+  canvas.width=state.width;canvas.height=state.height;
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.drawImage(img,0,0);
+  canvas.classList.remove('hidden');
+  $('#w2x-empty').classList.add('hidden');
+  $('#w2x-stage-label').textContent=`Input preview · ${state.width} × ${state.height}`;
+  $('#w2x-stats').innerHTML='';
+  syncControls();
+ }
+
+ function clearImage(){
+  if(state.running)state.runAbort?.abort();
+  revokeImg();
+  state.file=null;state.img=null;state.done=false;state.resultBlob=null;
+  drop.classList.remove('loaded');
+  $('#w2x-thumb').textContent='IMG';
+  $('#w2x-drop-title').textContent='Choose an image';
+  $('#w2x-drop-sub').textContent='Click, drop, or paste (Ctrl+V)';
+  $('#w2x-clear').classList.add('hidden');
+  canvas.classList.add('hidden');
+  $('#w2x-empty').classList.remove('hidden');
+  $('#w2x-progress').classList.add('hidden');
+  $('#w2x-stage-label').textContent='Output preview';
+  $('#w2x-stats').innerHTML='';
+  syncControls();
+ }
+
+ function setProgress(text,pct){
+  $('#w2x-progress').classList.remove('hidden');
+  $('#w2x-status').textContent=text;
+  const pVal=Math.max(0,Math.min(100,Math.round(pct)));
+  $('#w2x-pct').textContent=pVal+'%';
+  $('#w2x-bar').style.width=pVal+'%';
+ }
+
+ async function runUpscale(){
+  if(!state.img||state.running)return;
+  const plan=w2xGetPassPlan({arch:state.arch,style:state.style,scale:state.scale,denoise:state.denoise});
+  if(!plan.length){toast('Select a scale or denoise level');return}
+
+  state.running=true;state.done=false;state.resultBlob=null;
+  const runAc=new AbortController();
+  state.runAbort=runAc;
+  const runSig=runAc.signal;
+  syncControls();
+  const t0=performance.now();
+
+  try{
+   setProgress('Loading TensorFlow.js runtime…',2);
+   const tf=await w2xLoadTf();
+   if(runSig.aborted)throw new DOMException('Aborted','AbortError');
+
+   // Extract source RGBA -> RGB float [0,1] + detect alpha
+   const srcW=state.width,srcH=state.height;
+   const srcCanvas=document.createElement('canvas');srcCanvas.width=srcW;srcCanvas.height=srcH;
+   const srcCtx=srcCanvas.getContext('2d',{willReadFrequently:true});
+   srcCtx.drawImage(state.img,0,0);
+   const srcRgba=srcCtx.getImageData(0,0,srcW,srcH).data;
+
+   let curW=srcW,curH=srcH;
+   let curRgb=new Float32Array(curW*curH*3);
+   let hasAlpha=false;
+   for(let i=0;i<curW*curH;i++){
+    const s=i*4,d=i*3;
+    curRgb[d]=srcRgba[s]/255;
+    curRgb[d+1]=srcRgba[s+1]/255;
+    curRgb[d+2]=srcRgba[s+2]/255;
+    if(srcRgba[s+3]<255)hasAlpha=true;
+   }
+
+   const finalW=srcW*state.scale,finalH=srcH*state.scale;
+   let alphaFull=null;
+   if(hasAlpha){
+    const aCan=document.createElement('canvas');aCan.width=finalW;aCan.height=finalH;
+    const aCtx=aCan.getContext('2d',{willReadFrequently:true});
+    aCtx.imageSmoothingEnabled=true;aCtx.imageSmoothingQuality='high';
+    aCtx.drawImage(srcCanvas,0,0,finalW,finalH);
+    alphaFull=aCtx.getImageData(0,0,finalW,finalH).data;
+   }
+
+   // Prepare output canvas with initial preview so user sees tiles sharpen live
+   canvas.width=finalW;canvas.height=finalH;
+   ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+   ctx.drawImage(srcCanvas,0,0,finalW,finalH);
+   canvas.classList.remove('hidden');
+   $('#w2x-empty').classList.add('hidden');
+
+   const tileSize=state.tile;
+   let totalTilesProcessed=0;
+
+   for(let pIdx=0;pIdx<plan.length;pIdx++){
+    const pass=plan[pIdx];
+    const passBasePct=(pIdx/plan.length)*100;
+    const passSpanPct=100/plan.length;
+    const isFinalPass=pIdx===plan.length-1;
+
+    setProgress(`Pass ${pIdx+1}/${plan.length}: fetching ${pass.label}…`,passBasePct+passSpanPct*0.05);
+    const model=await w2xLoadModel(tf,pass.url,runSig,(got,tot)=>{
+     const mb=(got/1048576).toFixed(1),totMb=tot?(tot/1048576).toFixed(1):'?';
+     const frac=tot?got/tot:0.5;
+     setProgress(`Downloading ${pass.label} (${mb}/${totMb} MB)…`,passBasePct+passSpanPct*(0.05+0.15*frac));
+    });
+    if(runSig.aborted)throw new DOMException('Aborted','AbortError');
+
+    const outW=curW*model.scale,outH=curH*model.scale;
+    const nextRgb=isFinalPass?null:new Float32Array(outW*outH*3);
+    const cols=Math.ceil(curW/tileSize),rows=Math.ceil(curH/tileSize),totalTiles=cols*rows;
+    let tileDone=0;
+
+    for(let ty=0;ty<rows;ty++){
+     const y0=ty*tileSize,th=Math.min(tileSize,curH-y0);
+     for(let tx=0;tx<cols;tx++){
+      if(runSig.aborted)throw new DOMException('Aborted','AbortError');
+      const x0=tx*tileSize,tw=Math.min(tileSize,curW-x0);
+      const{buf,pw,ph}=w2xBuildTileInput(curRgb,curW,curH,x0,y0,tw,th,model.pad);
+      const outTile=await w2xRunTile(tf,model,buf,ph,pw);
+      const ow=tw*model.scale,oh=th*model.scale,ox=x0*model.scale,oy=y0*model.scale;
+
+      if(isFinalPass){
+       const imgData=ctx.createImageData(ow,oh);
+       const dst=imgData.data;
+       for(let y=0;y<oh;y++){
+        const fy=oy+y;
+        for(let x=0;x<ow;x++){
+         const s=(y*ow+x)*3,d=(y*ow+x)*4;
+         dst[d]=Math.round(outTile[s]*255);
+         dst[d+1]=Math.round(outTile[s+1]*255);
+         dst[d+2]=Math.round(outTile[s+2]*255);
+         dst[d+3]=alphaFull?alphaFull[(fy*finalW+(ox+x))*4+3]:255;
+        }
+       }
+       ctx.putImageData(imgData,ox,oy);
+      }else{
+       for(let y=0;y<oh;y++){
+        const srcRow=y*ow*3,dstRow=((oy+y)*outW+ox)*3;
+        nextRgb.set(outTile.subarray(srcRow,srcRow+ow*3),dstRow);
+       }
+      }
+
+      tileDone++;totalTilesProcessed++;
+      const pct=passBasePct+passSpanPct*(0.2+0.8*(tileDone/totalTiles));
+      setProgress(`Pass ${pIdx+1}/${plan.length} · Tile ${tileDone}/${totalTiles}`,pct);
+      await new Promise(r=>setTimeout(r,0));
+     }
+    }
+    curRgb=nextRgb;curW=outW;curH=outH;
+   }
+
+   state.resultBlob=await new Promise(res=>canvas.toBlob(res,'image/png'));
+   state.done=true;
+   $('#w2x-stage-label').textContent=`Upscaled · ${finalW} × ${finalH}`;
+   const sec=((performance.now()-t0)/1000).toFixed(2);
+   const backend=tf.getBackend()||'unknown';
+   setProgress('Complete',100);
+   $('#w2x-stats').innerHTML=`
+    <div class="cmp-stat ok">Output: <strong>${finalW} × ${finalH}</strong></div>
+    <div class="cmp-stat">Scale: <strong>${state.scale}×</strong></div>
+    <div class="cmp-stat">Time: <strong>${sec}s</strong></div>
+    <div class="cmp-stat">Tiles: <strong>${totalTilesProcessed}</strong></div>
+    <div class="cmp-stat">Backend: <strong>${esc(backend)}</strong></div>
+   `;
+   toast('Upscaling complete');
+  }catch(err){
+   if(err.name==='AbortError'){
+    setProgress('Cancelled',0);
+    toast('Upscaling cancelled');
+   }else{
+    console.error('Waifu2x failed:',err);
+    setProgress('Error: '+(err.message||String(err)),0);
+    toast('Waifu2x failed: '+(err.message||'check network/WebGL'));
+   }
+  }finally{
+   state.running=false;state.runAbort=null;
+   syncControls();
+  }
+ }
+
+ drop.addEventListener('click',()=>fileIn.click());
+ drop.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();fileIn.click()}});
+ fileIn.addEventListener('change',e=>{if(e.target.files[0])loadImage(e.target.files[0]);fileIn.value=''});
+ $('#w2x-clear').addEventListener('click',e=>{e.stopPropagation();clearImage()});
+ drop.addEventListener('dragover',e=>{e.preventDefault();drop.classList.add('drag')});
+ drop.addEventListener('dragleave',()=>drop.classList.remove('drag'));
+ drop.addEventListener('drop',e=>{e.preventDefault();drop.classList.remove('drag');if(e.dataTransfer?.files?.[0])loadImage(e.dataTransfer.files[0])});
+
+ document.addEventListener('paste',e=>{
+  if(currentTool!=='waifu2x')return;
+  const item=[...(e.clipboardData?.items||[])].find(x=>x.type.startsWith('image/'));
+  const file=item?.getAsFile();
+  if(!file)return;
+  e.preventDefault();loadImage(file);toast('Pasted image');
+ },{signal:ac.signal});
+
+ $('#w2x-style').onchange=e=>{state.style=e.target.value};
+ $('#w2x-scale').onchange=e=>{state.scale=+e.target.value;syncControls()};
+ $('#w2x-denoise').onchange=e=>{state.denoise=e.target.value;syncControls()};
+ $('#w2x-arch').onchange=e=>{state.arch=e.target.value};
+ $('#w2x-tile').onchange=e=>{state.tile=+e.target.value};
+ $('#w2x-format').onchange=e=>{state.format=e.target.value};
+ $('#w2x-run').onclick=runUpscale;
+ $('#w2x-cancel').onclick=()=>state.runAbort?.abort();
+ $('#w2x-send-compare').onclick=async()=>{
+  if(!state.done||!state.file)return;
+  const blob=state.resultBlob||await new Promise(res=>canvas.toBlob(res,'image/png'));
+  if(!blob){toast('Could not prepare image for compare');return}
+  const base=(state.name||'image').replace(/\.[^.]+$/,'');
+  const outFile=new File([blob],`${base}_w2x_${state.scale}x.png`,{type:'image/png'});
+  pendingCompare={a:state.file,b:outFile,mode:'swipe'};
+  openTool('compare');
+ };
+
+ $('#w2x-download').onclick=()=>{
+  if(!state.done)return;
+  const ext={'image/png':'png','image/webp':'webp','image/jpeg':'jpg'}[state.format]||'png';
+  const base=(state.name||'image').replace(/\.[^.]+$/,'');
+  canvas.toBlob(b=>{if(b)download(b,`${base}_w2x_${state.scale}x.${ext}`);else toast('Export failed')},state.format,0.94);
+ };
+ $('#w2x-copy').onclick=()=>{
+  if(!state.done)return;
+  canvas.toBlob(async b=>{
+   if(!b){toast('Copy failed');return}
+   try{await navigator.clipboard.write([new ClipboardItem({'image/png':b})]);toast('Copied PNG to clipboard')}
+   catch{toast('Clipboard image copy unavailable')}
+  },'image/png');
+ };
+
+ syncControls();
 }
