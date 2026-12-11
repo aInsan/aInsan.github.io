@@ -11,23 +11,25 @@ const tools = [
  {id:'timer',name:'Stopwatch / Timer',category:'Utilities',icon:'◷',desc:'A stopwatch with laps and a configurable countdown.'},
  {id:'wheel',name:'Wheel of Names',category:'Utilities',icon:'◉',desc:'Spin a customizable wheel to pick a random entry.'},
  {id:'comic',name:'CBZ / ZIP Comic Viewer',category:'Media',icon:'▣',desc:'Read comic archives with page navigation and RTL support.'},
- {id:'model',name:'3D Model Viewer',category:'Media',icon:'◇',desc:'Preview 3D models with orbit, lighting, and wireframe controls.'}
+ {id:'model',name:'3D Model Viewer',category:'Media',icon:'◇',desc:'Preview 3D models with orbit, lighting, and wireframe controls.'},
+ {id:'compare',name:'Image Compare',category:'Media',icon:'◫',desc:'Compare two images side by side, with a swipe slider, or with pixel diff views.'}
 ];
-let currentTool=null, toastTimer;
+let currentTool=null, toastTimer, activeToolCleanup=null;
 function toast(s){const el=$('#toast');el.textContent=s;el.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),2100)}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function download(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500)}
 function textDownload(s,name,type='text/plain'){download(new Blob([s],{type}),name)}
 function copy(s){navigator.clipboard?.writeText(s).then(()=>toast('Copied to clipboard')).catch(()=>toast('Clipboard access unavailable'))}
-function home(){currentTool=null;$('#home-view').hidden=false;$('#tool-view').hidden=true;$$('.nav-item').forEach(x=>x.classList.toggle('active',x.hasAttribute('data-home')));location.hash=''}
-function openTool(id){const t=tools.find(x=>x.id===id);if(!t)return;currentTool=id;$('#home-view').hidden=true;$('#tool-view').hidden=false;$('#tool-category').textContent=t.category.toUpperCase();$('#tool-title').textContent=t.name;$('#tool-description').textContent=t.desc;$('#tool-panel').innerHTML='';$$('.nav-item').forEach(x=>x.classList.toggle('active',x.dataset.category===t.category));location.hash=id;renderTool(id)}
+function cleanupActiveTool(){if(activeToolCleanup){try{activeToolCleanup()}catch{}activeToolCleanup=null}}
+function home(){cleanupActiveTool();currentTool=null;$('#home-view').hidden=false;$('#tool-view').hidden=true;$$('.nav-item').forEach(x=>x.classList.toggle('active',x.hasAttribute('data-home')));location.hash=''}
+function openTool(id){const t=tools.find(x=>x.id===id);if(!t)return;cleanupActiveTool();currentTool=id;$('#home-view').hidden=true;$('#tool-view').hidden=false;$('#tool-category').textContent=t.category.toUpperCase();$('#tool-title').textContent=t.name;$('#tool-description').textContent=t.desc;$('#tool-panel').innerHTML='';$$('.nav-item').forEach(x=>x.classList.toggle('active',x.dataset.category===t.category));location.hash=id;renderTool(id)}
 function renderHome(filter=''){const groups=['Media','Development','Utilities'];$('#tool-groups').innerHTML=groups.map(g=>{const items=tools.filter(t=>t.category===g&&(t.name+' '+t.desc).toLowerCase().includes(filter.toLowerCase()));return items.length?`<section class="group"><h2 class="group-title">${g}</h2><div class="tool-grid">${items.map(t=>`<a class="tool-card" href="#${t.id}" data-tool="${t.id}"><div class="tool-icon">${t.icon}</div><h3>${t.name}</h3><p>${t.desc}</p></a>`).join('')}</div></section>`:''}).join('')||'<div class="empty">No tools found.</div>'}
 function field(label,html){return `<div class="field"><label>${label}</label>${html}</div>`}
 function fileInput(id,accept,multiple=false){return `<input class="input" id="${id}" type="file" accept="${accept}" ${multiple?'multiple':''}>`}
-function renderTool(id){({qr:qrTool,image:imageTool,palette:paletteTool,markdown:markdownTool,csv:csvTool,codec:codecTool,code:codeTool,timer:timerTool,wheel:wheelTool,comic:comicTool,model:modelTool})[id]()}
+function renderTool(id){({qr:qrTool,image:imageTool,palette:paletteTool,markdown:markdownTool,csv:csvTool,codec:codecTool,code:codeTool,timer:timerTool,wheel:wheelTool,comic:comicTool,model:modelTool,compare:compareTool})[id]()}
 document.addEventListener('click',e=>{const t=e.target.closest('[data-tool]');if(t){e.preventDefault();openTool(t.dataset.tool)}if(e.target.closest('[data-home]')){e.preventDefault();home()}});
 $('#back-home').onclick=home;$('#tool-search').addEventListener('input',e=>renderHome(e.target.value));
-$$('[data-category]').forEach(b=>b.onclick=()=>{renderHome('');$('#tool-search').value='';$$('.nav-item').forEach(x=>x.classList.toggle('active',x===b));$('#home-view').hidden=false;$('#tool-view').hidden=true;$('#tool-groups').innerHTML=tools.filter(t=>t.category===b.dataset.category).map(t=>`<section class="group"><div class="tool-grid"><a class="tool-card" data-tool="${t.id}" href="#${t.id}"><div class="tool-icon">${t.icon}</div><h3>${t.name}</h3><p>${t.desc}</p></a></div></section>`).join('')});
+$$('[data-category]').forEach(b=>b.onclick=()=>{cleanupActiveTool();currentTool=null;renderHome('');$('#tool-search').value='';$$('.nav-item').forEach(x=>x.classList.toggle('active',x===b));$('#home-view').hidden=false;$('#tool-view').hidden=true;$('#tool-groups').innerHTML=tools.filter(t=>t.category===b.dataset.category).map(t=>`<section class="group"><div class="tool-grid"><a class="tool-card" data-tool="${t.id}" href="#${t.id}"><div class="tool-icon">${t.icon}</div><h3>${t.name}</h3><p>${t.desc}</p></a></div></section>`).join('')});
 $('#theme-toggle').onclick=()=>{document.documentElement.classList.toggle('light');localStorage.setItem('toolbox-light',document.documentElement.classList.contains('light')?'1':'0')};
 if(localStorage.getItem('toolbox-light')==='1')document.documentElement.classList.add('light');
 document.addEventListener('keydown',e=>{if(e.key==='/'&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName)){e.preventDefault();$('#tool-search').focus()}if(e.key==='Escape'&&currentTool)home()});
@@ -107,4 +109,526 @@ function fit(obj){const box=new three.Box3().setFromObject(obj),size=box.getSize
 $('#model-file').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{if(model)scene.remove(model);const ext=f.name.split('.').pop().toLowerCase(),url=URL.createObjectURL(f);let obj;if(ext==='glb'||ext==='gltf'){const result=await new GLTFLoader().loadAsync(url);obj=result.scene}else if(ext==='obj')obj=new OBJLoader().parse(await f.text());else if(ext==='stl'||ext==='3mf'){if(ext==='stl'){const geo=new STLLoader().parse(await f.arrayBuffer());obj=new three.Mesh(geo,new three.MeshStandardMaterial({color:0xb8b8c8,metalness:.15,roughness:.55}))}else obj=new ThreeMFLoader().parse(await f.arrayBuffer())}else if(ext==='ply'){const geo=new PLYLoader().parse(await f.arrayBuffer());geo.computeVertexNormals();obj=new three.Mesh(geo,new three.MeshStandardMaterial({color:0xb8b8c8,vertexColors:!!geo.attributes.color}))}else if(ext==='fbx')obj=new FBXLoader().parse(await f.arrayBuffer(),'');else if(ext==='dae')obj=new ColladaLoader().parse(await f.text(),url).scene;else if(ext==='3ds')obj=new TDSLoader().parse(await f.arrayBuffer(),'');else throw Error('Unsupported format');model=obj;scene.add(model);fit(model);toast('Model loaded')}catch(err){toast('Could not load model: '+err.message)}finally{URL.revokeObjectURL(url)}};
 $('#model-grid').onchange=e=>grid.visible=e.target.checked;$('#model-bg').oninput=e=>scene.background.set(e.target.value);$('#model-spin').onchange=e=>controls.autoRotate=e.target.checked;$('#model-wire').onchange=e=>{if(!model)return;model.traverse(o=>{if(o.material){for(const m of (Array.isArray(o.material)?o.material:[o.material]))m.wireframe=e.target.checked}})};
 }catch(err){stage.innerHTML='<div class="empty">3D viewer initialization failed: '+esc(err.message||String(err))+'<br><br>Check WebGL support and that the Three.js CDN is reachable.</div>';console.error('3D viewer initialization failed:',err)}
+}
+
+/**
+ * Computes pixel-by-pixel diff visualization and metrics between two RGBA buffers.
+ * @param {Uint8ClampedArray} dataA
+ * @param {Uint8ClampedArray} dataB
+ * @param {Uint8ClampedArray} out
+ * @param {{mode:string, threshold:number, amp:number, blend:number, ignoreAlpha:boolean}} opts
+ */
+function computeImageDiff(dataA,dataB,out,opts){
+ const {mode,threshold,amp,blend,ignoreAlpha}=opts;
+ const total=Math.floor(dataA.length/4);
+ const blendRatio=Math.max(0,Math.min(1,blend/100));
+ let changed=0,sumAbs=0,sumSq=0,maxDelta=0;
+ for(let i=0;i<total;i++){
+  const p=i*4;
+  const r1=dataA[p],g1=dataA[p+1],b1=dataA[p+2],a1=dataA[p+3];
+  const r2=dataB[p],g2=dataB[p+1],b2=dataB[p+2],a2=dataB[p+3];
+  const dr=Math.abs(r1-r2),dg=Math.abs(g1-g2),db=Math.abs(b1-b2);
+  const da=ignoreAlpha?0:Math.abs(a1-a2);
+  const maxC=Math.max(dr,dg,db,da);
+  sumAbs+=dr+dg+db;
+  sumSq+=dr*dr+dg*dg+db*db;
+  if(maxC>maxDelta)maxDelta=maxC;
+  if(maxC>threshold)changed++;
+  if(mode==='highlight'){
+   if(a1===0&&a2===0){out[p]=0;out[p+1]=0;out[p+2]=0;out[p+3]=0;continue}
+   if(maxC>threshold){
+    const t=Math.min(1,0.45+(maxC*amp/255)*0.55);
+    out[p]=Math.round(r1*0.3*(1-t)+255*t);
+    out[p+1]=Math.round(g1*0.3*(1-t)+45*t);
+    out[p+2]=Math.round(b1*0.3*(1-t)+120*t);
+    out[p+3]=255;
+   }else{
+    const luma=Math.round((r1*0.299+g1*0.587+b1*0.114)*0.38);
+    out[p]=luma;out[p+1]=luma;out[p+2]=luma;out[p+3]=Math.max(a1,a2);
+   }
+  }else if(mode==='absolute'){
+   if(dr===0&&dg===0&&db===0&&da>0){
+    const v=Math.min(255,da*amp);
+    out[p]=v;out[p+1]=v;out[p+2]=v;
+   }else{
+    out[p]=Math.min(255,dr*amp);
+    out[p+1]=Math.min(255,dg*amp);
+    out[p+2]=Math.min(255,db*amp);
+   }
+   out[p+3]=255;
+  }else if(mode==='mask'){
+   if(maxC>threshold){out[p]=255;out[p+1]=255;out[p+2]=255;out[p+3]=255;}
+   else{out[p]=17;out[p+1]=17;out[p+2]=27;out[p+3]=255;}
+  }else{
+   const inv=1-blendRatio;
+   out[p]=Math.round(r1*inv+r2*blendRatio);
+   out[p+1]=Math.round(g1*inv+g2*blendRatio);
+   out[p+2]=Math.round(b1*inv+b2*blendRatio);
+   out[p+3]=Math.round(a1*inv+a2*blendRatio);
+  }
+ }
+ const denom=Math.max(1,total*3);
+ const mse=sumSq/denom;
+ return{
+  total,
+  changed,
+  pct:total?(changed/total)*100:0,
+  mae:sumAbs/denom,
+  maxDelta,
+  psnr:mse===0?Infinity:10*Math.log10((255*255)/mse)
+ };
+}
+
+function compareTool(){
+ const p=$('#tool-panel');
+ const ac=new AbortController();
+ const sig=ac.signal;
+ const state={
+  a:null,b:null,activeSlot:'a',
+  mode:'side',align:'fitA',
+  split:50,swipeDir:'vertical',
+  diffMode:'highlight',threshold:0,amp:4,blend:50,ignoreAlpha:false,
+  checker:true,zoom:1,panX:0,panY:0,
+  diffCache:null,diffRaf:0
+ };
+ let swipeObserver=null;
+
+ const revoke=slot=>{if(state[slot]?.url)URL.revokeObjectURL(state[slot].url);state[slot]=null};
+ activeToolCleanup=()=>{
+  ac.abort();
+  if(swipeObserver)swipeObserver.disconnect();
+  cancelAnimationFrame(state.diffRaf);
+  revoke('a');revoke('b');
+ };
+
+ p.innerHTML=`
+  <div class="cmp-drop-grid">
+   ${slotHtml('a','Image A (Before)')}
+   ${slotHtml('b','Image B (After)')}
+  </div>
+  <input type="file" id="cmp-file-a" accept="image/*" multiple class="hidden">
+  <input type="file" id="cmp-file-b" accept="image/*" multiple class="hidden">
+  <div id="cmp-workspace"></div>
+ `;
+
+ function slotHtml(slot,label){
+  return `<div class="cmp-drop" id="cmp-drop-${slot}" data-slot="${slot}" tabindex="0" role="button" aria-label="Load ${label}">
+   <div class="cmp-thumb" id="cmp-thumb-${slot}">${slot.toUpperCase()}</div>
+   <div class="cmp-drop-meta">
+    <div class="cmp-drop-title" id="cmp-title-${slot}">${label}</div>
+    <div class="cmp-drop-sub" id="cmp-sub-${slot}">Click, drop 1–2 files, or paste (Ctrl+V)</div>
+   </div>
+   <button type="button" class="cmp-clear-slot hidden" id="cmp-clear-${slot}" title="Remove image" aria-label="Remove ${label}">×</button>
+  </div>`;
+ }
+
+ async function loadSlot(slot,file){
+  if(!file||!file.type.startsWith('image/')){toast('Choose a valid image file');return}
+  const url=URL.createObjectURL(file);
+  const img=new Image();
+  img.src=url;
+  try{
+   await img.decode();
+  }catch{
+   const ok=await new Promise(res=>{
+    if(img.complete)res(img.naturalWidth>0);
+    else{img.onload=()=>res(img.naturalWidth>0);img.onerror=()=>res(false)}
+   });
+   if(!ok){URL.revokeObjectURL(url);toast('Could not decode image: '+file.name);return}
+  }
+  if(!img.naturalWidth){URL.revokeObjectURL(url);toast('Image has zero dimensions: '+file.name);return}
+  revoke(slot);
+  state[slot]={file,url,img,name:file.name||'pasted-image.png',width:img.naturalWidth,height:img.naturalHeight,size:file.size};
+  state.diffCache=null;
+  updateSlotUI(slot);
+  renderWorkspace();
+ }
+
+ async function handleFiles(slot,files){
+  const imgs=[...files].filter(f=>f.type.startsWith('image/'));
+  if(!imgs.length){toast('Drop an image file');return}
+  if(imgs.length>=2){
+   await Promise.all([loadSlot('a',imgs[0]),loadSlot('b',imgs[1])]);
+  }else{
+   await loadSlot(slot,imgs[0]);
+  }
+ }
+
+ function updateSlotUI(slot){
+  const item=state[slot],drop=$(`#cmp-drop-${slot}`),thumb=$(`#cmp-thumb-${slot}`),title=$(`#cmp-title-${slot}`),sub=$(`#cmp-sub-${slot}`),clr=$(`#cmp-clear-${slot}`);
+  if(item){
+   drop.classList.add('loaded');
+   thumb.innerHTML=`<img src="${item.url}" alt="">`;
+   title.textContent=item.name;
+   sub.textContent=`${item.width} × ${item.height} · ${formatBytes(item.size)}`;
+   clr.classList.remove('hidden');
+  }else{
+   drop.classList.remove('loaded');
+   thumb.textContent=slot.toUpperCase();
+   title.textContent=slot==='a'?'Image A (Before)':'Image B (After)';
+   sub.textContent='Click, drop 1–2 files, or paste (Ctrl+V)';
+   clr.classList.add('hidden');
+  }
+ }
+
+ ['a','b'].forEach(slot=>{
+  const drop=$(`#cmp-drop-${slot}`),input=$(`#cmp-file-${slot}`),clr=$(`#cmp-clear-${slot}`);
+  drop.addEventListener('click',()=>{state.activeSlot=slot;input.click()});
+  drop.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();state.activeSlot=slot;input.click()}});
+  input.addEventListener('change',e=>{if(e.target.files.length)handleFiles(slot,e.target.files);input.value=''});
+  clr.addEventListener('click',e=>{e.stopPropagation();revoke(slot);state.diffCache=null;updateSlotUI(slot);renderWorkspace()});
+  drop.addEventListener('dragover',e=>{e.preventDefault();drop.classList.add('drag')});
+  drop.addEventListener('dragleave',()=>drop.classList.remove('drag'));
+  drop.addEventListener('drop',e=>{e.preventDefault();drop.classList.remove('drag');if(e.dataTransfer?.files?.length)handleFiles(slot,e.dataTransfer.files)});
+ });
+
+ document.addEventListener('paste',e=>{
+  if(currentTool!=='compare')return;
+  const items=[...(e.clipboardData?.items||[])].filter(x=>x.type.startsWith('image/'));
+  if(!items.length)return;
+  const files=items.map(x=>x.getAsFile()).filter(Boolean);
+  if(!files.length)return;
+  e.preventDefault();
+  const target=!state.a?'a':!state.b?'b':state.activeSlot||'b';
+  handleFiles(target,files);
+  toast(`Pasted into Image ${target.toUpperCase()}`);
+ },{signal:sig});
+
+ function resetView(){state.zoom=1;state.panX=0;state.panY=0;applyViewTransform()}
+ function setZoom(next){
+  state.zoom=Math.max(1,Math.min(8,Math.round(next*100)/100));
+  if(state.zoom<=1.001){state.zoom=1;state.panX=0;state.panY=0}
+  applyViewTransform();
+  const lbl=$('#cmp-zoom-val');if(lbl)lbl.textContent=`${state.zoom.toFixed(state.zoom%1?1:0)}×`;
+ }
+ function applyViewTransform(){
+  const t=`translate(${state.panX}px, ${state.panY}px) scale(${state.zoom})`;
+  $$('[data-zoom-target]').forEach(el=>{
+   el.style.transform=t;
+   el.style.imageRendering=state.zoom>=2.5?'pixelated':'';
+  });
+  $$('[data-pannable]').forEach(el=>el.classList.toggle('pannable',state.zoom>1));
+ }
+
+ function attachPanZoom(el){
+  el.addEventListener('wheel',e=>{
+   e.preventDefault();
+   const factor=e.deltaY<0?1.18:1/1.18;
+   setZoom(state.zoom*factor);
+  },{passive:false});
+  let dragging=false,sx=0,sy=0,ox=0,oy=0;
+  el.addEventListener('pointerdown',e=>{
+   if(e.button!==0||state.zoom<=1)return;
+   dragging=true;sx=e.clientX;sy=e.clientY;ox=state.panX;oy=state.panY;
+   el.classList.add('panning');el.setPointerCapture(e.pointerId);
+  });
+  el.addEventListener('pointermove',e=>{
+   if(!dragging)return;
+   const lim=Math.max(el.clientWidth,el.clientHeight)*state.zoom*0.6;
+   state.panX=Math.max(-lim,Math.min(lim,ox+(e.clientX-sx)));
+   state.panY=Math.max(-lim,Math.min(lim,oy+(e.clientY-sy)));
+   applyViewTransform();
+  });
+  const end=()=>{dragging=false;el.classList.remove('panning')};
+  el.addEventListener('pointerup',end);el.addEventListener('pointercancel',end);
+ }
+
+ function renderWorkspace(){
+  if(swipeObserver){swipeObserver.disconnect();swipeObserver=null}
+  const ws=$('#cmp-workspace');
+  if(!state.a&&!state.b){
+   ws.innerHTML='<div class="empty">Load two images above to compare them side by side, with a swipe slider, or via pixel diff.</div>';
+   return;
+  }
+  if(!state.a||!state.b){
+   const loaded=state.a?{s:'A',d:state.a}:{s:'B',d:state.b};
+   const missing=state.a?'B':'A';
+   ws.innerHTML=`<div class="cmp-panel"><div class="cmp-panel-head"><span><strong>${loaded.s}</strong> · ${esc(loaded.d.name)}</span><span class="stat">${loaded.d.width} × ${loaded.d.height}</span></div><div class="cmp-viewport ${state.checker?'cmp-checker':''}"><img src="${loaded.d.url}" alt="Image ${loaded.s}"></div></div><p class="muted" style="margin-top:10px">Load Image ${missing} to start comparing.</p>`;
+   return;
+  }
+
+  const mismatch=state.a.width!==state.b.width||state.a.height!==state.b.height;
+  ws.innerHTML=`
+   <div class="cmp-toolbar">
+    <div class="cmp-tabs" role="tablist" aria-label="Comparison mode">
+     <button type="button" class="cmp-tab ${state.mode==='side'?'active':''}" data-mode="side">Side by Side</button>
+     <button type="button" class="cmp-tab ${state.mode==='swipe'?'active':''}" data-mode="swipe">Swipe</button>
+     <button type="button" class="cmp-tab ${state.mode==='diff'?'active':''}" data-mode="diff">Diff</button>
+    </div>
+    <div class="cmp-controls">
+     ${mismatch?`<span class="cmp-warn">Size mismatch: ${state.a.width}×${state.a.height} vs ${state.b.width}×${state.b.height}</span>`:''}
+     <div class="cmp-inline-field">
+      <button type="button" class="btn" id="cmp-zoom-out" title="Zoom out">−</button>
+      <span class="stat" id="cmp-zoom-val" style="min-width:34px;text-align:center">${state.zoom.toFixed(state.zoom%1?1:0)}×</span>
+      <button type="button" class="btn" id="cmp-zoom-in" title="Zoom in">+</button>
+      <button type="button" class="btn" id="cmp-zoom-reset">Fit</button>
+     </div>
+     <label class="check"><input type="checkbox" id="cmp-checker" ${state.checker?'checked':''}> Checker</label>
+     <button type="button" class="btn" id="cmp-swap">Swap A ↔ B</button>
+     <button type="button" class="btn danger" id="cmp-clear-all">Clear</button>
+    </div>
+   </div>
+   <div id="cmp-stage-area"></div>
+  `;
+
+  $$('[data-mode]',ws).forEach(b=>b.onclick=()=>{state.mode=b.dataset.mode;renderWorkspace()});
+  $('#cmp-zoom-out').onclick=()=>setZoom(state.zoom/1.4);
+  $('#cmp-zoom-in').onclick=()=>setZoom(state.zoom*1.4);
+  $('#cmp-zoom-reset').onclick=resetView;
+  $('#cmp-checker').onchange=e=>{state.checker=e.target.checked;$$('.cmp-stage-bg').forEach(el=>el.classList.toggle('cmp-checker',state.checker))};
+  $('#cmp-swap').onclick=()=>{[state.a,state.b]=[state.b,state.a];state.diffCache=null;updateSlotUI('a');updateSlotUI('b');renderWorkspace()};
+  $('#cmp-clear-all').onclick=()=>{revoke('a');revoke('b');state.diffCache=null;state.zoom=1;state.panX=0;state.panY=0;updateSlotUI('a');updateSlotUI('b');renderWorkspace()};
+
+  if(state.mode==='side')renderSide();
+  else if(state.mode==='swipe')renderSwipe();
+  else renderDiff();
+ }
+
+ function alignOptionsHtml(){
+  return `<label class="cmp-inline-field">Align
+   <select class="input" id="cmp-align">
+    <option value="fitA" ${state.align==='fitA'?'selected':''}>Scale B to A</option>
+    <option value="contain" ${state.align==='contain'?'selected':''}>Contain (centered)</option>
+    <option value="native" ${state.align==='native'?'selected':''}>Native 1:1 (top-left)</option>
+   </select>
+  </label>`;
+ }
+
+ function renderSide(){
+  const area=$('#cmp-stage-area');
+  const bg=state.checker?'cmp-checker':'';
+  area.innerHTML=`
+   <div class="cmp-side-grid">
+    <div class="cmp-panel">
+     <div class="cmp-panel-head"><span><strong>A</strong> · ${esc(state.a.name)}</span><span class="stat">${state.a.width} × ${state.a.height}</span></div>
+     <div class="cmp-viewport cmp-stage-bg ${bg}" data-pannable><img src="${state.a.url}" alt="Image A" data-zoom-target></div>
+    </div>
+    <div class="cmp-panel">
+     <div class="cmp-panel-head"><span><strong>B</strong> · ${esc(state.b.name)}</span><span class="stat">${state.b.width} × ${state.b.height}</span></div>
+     <div class="cmp-viewport cmp-stage-bg ${bg}" data-pannable><img src="${state.b.url}" alt="Image B" data-zoom-target></div>
+    </div>
+   </div>
+   <p class="muted" style="margin-top:10px">Scroll to zoom both panels in sync; drag when zoomed to pan together.</p>
+  `;
+  $$('[data-pannable]',area).forEach(attachPanZoom);
+  applyViewTransform();
+ }
+
+ function renderSwipe(){
+  const area=$('#cmp-stage-area');
+  const bg=state.checker?'cmp-checker':'';
+  area.innerHTML=`
+   <div class="cmp-subbar">
+    <label class="cmp-inline-field">Direction
+     <select class="input" id="cmp-swipe-dir">
+      <option value="vertical" ${state.swipeDir==='vertical'?'selected':''}>Vertical</option>
+      <option value="horizontal" ${state.swipeDir==='horizontal'?'selected':''}>Horizontal</option>
+     </select>
+    </label>
+    <label class="cmp-inline-field">Split
+     <input type="range" id="cmp-split-range" min="0" max="100" step="0.5" value="${state.split}">
+     <span class="stat" id="cmp-split-val" style="min-width:42px">${Math.round(state.split)}%</span>
+    </label>
+    <button type="button" class="btn" id="cmp-split-center">50%</button>
+    ${alignOptionsHtml()}
+   </div>
+   <div class="cmp-swipe-wrap cmp-stage-bg ${bg}" id="cmp-swipe-wrap" tabindex="0">
+    <div class="cmp-swipe-box" id="cmp-swipe-box" data-pannable>
+     <div class="cmp-swipe-layer"><img id="cmp-swipe-b" src="${state.b.url}" alt="Image B" data-zoom-target></div>
+     <div class="cmp-swipe-layer" id="cmp-swipe-top"><img id="cmp-swipe-a" src="${state.a.url}" alt="Image A" data-zoom-target></div>
+     <span class="cmp-badge left">A · ${state.a.width}×${state.a.height}</span>
+     <span class="cmp-badge right">B · ${state.b.width}×${state.b.height}</span>
+     <div class="cmp-divider ${state.swipeDir}" id="cmp-divider" role="slider" aria-label="Swipe position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(state.split)}">
+      <div class="cmp-handle" title="Drag to compare">${state.swipeDir==='vertical'?'⇆':'⇕'}</div>
+     </div>
+    </div>
+   </div>
+   <p class="muted" style="margin-top:10px">Drag the handle (or use arrow keys) to swipe. Scroll to zoom; drag the image when zoomed to pan.</p>
+  `;
+
+  const wrap=$('#cmp-swipe-wrap'),box=$('#cmp-swipe-box'),topLayer=$('#cmp-swipe-top'),div=$('#cmp-divider'),imgA=$('#cmp-swipe-a'),imgB=$('#cmp-swipe-b');
+
+  function layoutSwipeBox(){
+   const w=Math.max(120,wrap.clientWidth-16),h=Math.max(120,wrap.clientHeight-16);
+   const refW=state.align==='fitA'?state.a.width:Math.max(state.a.width,state.b.width);
+   const refH=state.align==='fitA'?state.a.height:Math.max(state.a.height,state.b.height);
+   const s=Math.min(w/refW,h/refH);
+   box.style.width=Math.max(1,Math.round(refW*s))+'px';
+   box.style.height=Math.max(1,Math.round(refH*s))+'px';
+   if(state.align==='fitA'){
+    imgA.style.cssText='left:0;top:0;width:100%;height:100%;object-fit:fill';
+    imgB.style.cssText='left:0;top:0;width:100%;height:100%;object-fit:fill';
+   }else if(state.align==='contain'){
+    imgA.style.cssText='left:0;top:0;width:100%;height:100%;object-fit:contain';
+    imgB.style.cssText='left:0;top:0;width:100%;height:100%;object-fit:contain';
+   }else{
+    imgA.style.cssText=`left:0;top:0;width:${(state.a.width/refW)*100}%;height:${(state.a.height/refH)*100}%;object-fit:fill`;
+    imgB.style.cssText=`left:0;top:0;width:${(state.b.width/refW)*100}%;height:${(state.b.height/refH)*100}%;object-fit:fill`;
+   }
+   applyViewTransform();
+  }
+
+  function applySplit(val){
+   state.split=Math.max(0,Math.min(100,val));
+   const pct=state.split;
+   if(state.swipeDir==='vertical'){
+    topLayer.style.clipPath=`inset(0 ${100-pct}% 0 0)`;
+    div.style.left=pct+'%';div.style.top='0';
+   }else{
+    topLayer.style.clipPath=`inset(0 0 ${100-pct}% 0)`;
+    div.style.top=pct+'%';div.style.left='0';
+   }
+   div.setAttribute('aria-valuenow',String(Math.round(pct)));
+   $('#cmp-split-range').value=String(pct);
+   $('#cmp-split-val').textContent=Math.round(pct)+'%';
+  }
+
+  const updateFromPointer=e=>{
+   const r=box.getBoundingClientRect();
+   const pct=state.swipeDir==='vertical'?(e.clientX-r.left)/Math.max(1,r.width)*100:(e.clientY-r.top)/Math.max(1,r.height)*100;
+   applySplit(pct);
+  };
+
+  let dragMode=null,sx=0,sy=0,ox=0,oy=0;
+  box.addEventListener('pointerdown',e=>{
+   if(e.button!==0)return;
+   const onHandle=!!e.target.closest('#cmp-divider');
+   if(onHandle||state.zoom<=1){
+    dragMode='swipe';
+    updateFromPointer(e);
+   }else{
+    dragMode='pan';
+    sx=e.clientX;sy=e.clientY;ox=state.panX;oy=state.panY;
+   }
+   box.setPointerCapture(e.pointerId);
+  });
+  box.addEventListener('pointermove',e=>{
+   if(dragMode==='swipe')updateFromPointer(e);
+   else if(dragMode==='pan'){
+    const lim=Math.max(box.clientWidth,box.clientHeight)*state.zoom*0.6;
+    state.panX=Math.max(-lim,Math.min(lim,ox+(e.clientX-sx)));
+    state.panY=Math.max(-lim,Math.min(lim,oy+(e.clientY-sy)));
+    applyViewTransform();
+   }
+  });
+  const endDrag=()=>{dragMode=null};
+  box.addEventListener('pointerup',endDrag);box.addEventListener('pointercancel',endDrag);
+  wrap.addEventListener('wheel',e=>{e.preventDefault();setZoom(state.zoom*(e.deltaY<0?1.18:1/1.18))},{passive:false});
+  wrap.addEventListener('keydown',e=>{
+   const step=e.shiftKey?5:1;
+   if(e.key==='ArrowLeft'||e.key==='ArrowUp'){e.preventDefault();applySplit(state.split-step)}
+   else if(e.key==='ArrowRight'||e.key==='ArrowDown'){e.preventDefault();applySplit(state.split+step)}
+  });
+
+  $('#cmp-swipe-dir').onchange=e=>{state.swipeDir=e.target.value;renderWorkspace()};
+  $('#cmp-split-range').oninput=e=>applySplit(+e.target.value);
+  $('#cmp-split-center').onclick=()=>applySplit(50);
+  $('#cmp-align').onchange=e=>{state.align=e.target.value;state.diffCache=null;layoutSwipeBox()};
+
+  swipeObserver=new ResizeObserver(layoutSwipeBox);
+  swipeObserver.observe(wrap);
+  layoutSwipeBox();
+  applySplit(state.split);
+ }
+
+ function ensureDiffCache(){
+  const key=`${state.a.url}|${state.b.url}|${state.align}`;
+  if(state.diffCache&&state.diffCache.key===key)return state.diffCache;
+  const MAX_DIM=4096;
+  const rawW=state.align==='fitA'?state.a.width:Math.max(state.a.width,state.b.width);
+  const rawH=state.align==='fitA'?state.a.height:Math.max(state.a.height,state.b.height);
+  const s=Math.min(1,MAX_DIM/Math.max(rawW,rawH));
+  const w=Math.max(1,Math.round(rawW*s)),h=Math.max(1,Math.round(rawH*s));
+  const scaled=s<1;
+
+  const drawAligned=item=>{
+   const c=document.createElement('canvas');c.width=w;c.height=h;
+   const ctx=c.getContext('2d',{willReadFrequently:true});
+   if(state.align==='fitA'){
+    ctx.drawImage(item.img,0,0,w,h);
+   }else if(state.align==='contain'){
+    const r=Math.min(w/item.width,h/item.height);
+    const dw=item.width*r,dh=item.height*r;
+    ctx.drawImage(item.img,(w-dw)/2,(h-dh)/2,dw,dh);
+   }else{
+    ctx.drawImage(item.img,0,0,item.width*s,item.height*s);
+   }
+   return ctx.getImageData(0,0,w,h).data;
+  };
+
+  const dataA=drawAligned(state.a),dataB=drawAligned(state.b);
+  state.diffCache={key,w,h,scaled,dataA,dataB,outImgData:new ImageData(w,h)};
+  return state.diffCache;
+ }
+
+ function renderDiff(){
+  const area=$('#cmp-stage-area');
+  const bg=state.checker?'cmp-checker':'';
+  const showThresh=state.diffMode==='highlight'||state.diffMode==='mask';
+  const showAmp=state.diffMode==='highlight'||state.diffMode==='absolute';
+  const showBlend=state.diffMode==='onion';
+
+  area.innerHTML=`
+   <div class="cmp-subbar">
+    <label class="cmp-inline-field">Diff style
+     <select class="input" id="cmp-diff-mode">
+      <option value="highlight" ${state.diffMode==='highlight'?'selected':''}>Highlight</option>
+      <option value="absolute" ${state.diffMode==='absolute'?'selected':''}>Absolute diff</option>
+      <option value="mask" ${state.diffMode==='mask'?'selected':''}>Threshold mask</option>
+      <option value="onion" ${state.diffMode==='onion'?'selected':''}>Onion skin</option>
+     </select>
+    </label>
+    ${alignOptionsHtml()}
+    ${showThresh?`<label class="cmp-inline-field">Threshold <input type="range" id="cmp-thresh" min="0" max="100" value="${state.threshold}"><span class="stat" id="cmp-thresh-val" style="min-width:26px">${state.threshold}</span></label>`:''}
+    ${showAmp?`<label class="cmp-inline-field">Gain <input type="range" id="cmp-amp" min="1" max="16" value="${state.amp}"><span class="stat" id="cmp-amp-val" style="min-width:26px">${state.amp}×</span></label>`:''}
+    ${showBlend?`<label class="cmp-inline-field">Blend <input type="range" id="cmp-blend" min="0" max="100" value="${state.blend}"><span class="stat" id="cmp-blend-val" style="min-width:34px">${state.blend}%</span></label>`:''}
+    ${state.diffMode!=='onion'?`<label class="check"><input type="checkbox" id="cmp-ignore-alpha" ${state.ignoreAlpha?'checked':''}> Ignore alpha</label>`:''}
+    <button type="button" class="btn primary" id="cmp-diff-download" style="margin-left:auto">Download Diff PNG</button>
+   </div>
+   <div class="cmp-panel">
+    <div class="cmp-viewport cmp-stage-bg ${bg}" id="cmp-diff-viewport" data-pannable>
+     <canvas id="cmp-diff-canvas" data-zoom-target></canvas>
+     <span class="cmp-badge left" id="cmp-diff-badge"></span>
+    </div>
+   </div>
+   <div class="cmp-stats" id="cmp-stats"></div>
+  `;
+
+  const canvas=$('#cmp-diff-canvas'),ctx=canvas.getContext('2d');
+  attachPanZoom($('#cmp-diff-viewport'));
+  applyViewTransform();
+
+  function paintDiff(){
+   const cache=ensureDiffCache();
+   if(canvas.width!==cache.w||canvas.height!==cache.h){canvas.width=cache.w;canvas.height=cache.h}
+   const stats=computeImageDiff(cache.dataA,cache.dataB,cache.outImgData.data,{
+    mode:state.diffMode,threshold:state.threshold,amp:state.amp,blend:state.blend,ignoreAlpha:state.ignoreAlpha
+   });
+   ctx.putImageData(cache.outImgData,0,0);
+   const modeLabel={highlight:'Highlight',absolute:'Absolute',mask:'Mask',onion:'Onion Skin'}[state.diffMode];
+   $('#cmp-diff-badge').textContent=`${modeLabel} · ${cache.w}×${cache.h}${cache.scaled?' (scaled)':''}`;
+   const identical=stats.changed===0;
+   const psnrTxt=stats.psnr===Infinity?'∞ dB':stats.psnr.toFixed(2)+' dB';
+   $('#cmp-stats').innerHTML=`
+    <div class="cmp-stat ${identical?'ok':''}">Changed: <strong>${stats.changed.toLocaleString()} / ${stats.total.toLocaleString()} (${stats.pct.toFixed(2)}%)</strong></div>
+    <div class="cmp-stat">Mean Δ: <strong>${stats.mae.toFixed(2)} / 255</strong></div>
+    <div class="cmp-stat">Max Δ: <strong>${stats.maxDelta}</strong></div>
+    <div class="cmp-stat ${identical?'ok':''}">PSNR: <strong>${psnrTxt}</strong></div>
+   `;
+  }
+
+  const schedulePaint=()=>{cancelAnimationFrame(state.diffRaf);state.diffRaf=requestAnimationFrame(paintDiff)};
+
+  $('#cmp-diff-mode').onchange=e=>{state.diffMode=e.target.value;renderDiff()};
+  $('#cmp-align').onchange=e=>{state.align=e.target.value;state.diffCache=null;paintDiff()};
+  if($('#cmp-thresh'))$('#cmp-thresh').oninput=e=>{state.threshold=+e.target.value;$('#cmp-thresh-val').textContent=state.threshold;schedulePaint()};
+  if($('#cmp-amp'))$('#cmp-amp').oninput=e=>{state.amp=+e.target.value;$('#cmp-amp-val').textContent=state.amp+'×';schedulePaint()};
+  if($('#cmp-blend'))$('#cmp-blend').oninput=e=>{state.blend=+e.target.value;$('#cmp-blend-val').textContent=state.blend+'%';schedulePaint()};
+  if($('#cmp-ignore-alpha'))$('#cmp-ignore-alpha').onchange=e=>{state.ignoreAlpha=e.target.checked;paintDiff()};
+  $('#cmp-diff-download').onclick=()=>canvas.toBlob(b=>{if(b)download(b,'image-diff.png');else toast('Could not export diff')});
+
+  paintDiff();
+ }
+
+ renderWorkspace();
 }
